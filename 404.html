@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="/mtf-pnl-prototype/">
+
+  <meta charset="UTF-8">
+  <!-- Never serve a stale prototype (18 Nov): no HTTP caching of the page.
+       Builds also use --pwa-strategy=none, so no service worker caches it. -->
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="SAHI MTF — prototype">
+
+  <!-- viewport-fit=cover so the canvas reaches under the notch and the home
+       indicator, which is what makes an installed PWA read as an app rather
+       than a page. interactive-widget=resizes-content shrinks the LAYOUT
+       viewport when the OS keyboard opens, so Flutter's own resize handling
+       lands the composer on the keyboard's top edge.
+
+       ### viewport-fit=cover DOES NOTHING HERE. Measured, 2026-08-13.
+
+       Do not spend another afternoon on it. On Mohit's phone (Pixel, gesture
+       nav, Chrome WebAPK) the canvas does NOT reach under either system bar:
+
+         window.innerHeight        910
+         screen.height             986      <- 76 CSS px of system bars
+         env(safe-area-inset-*)    0px
+
+       Two separate things were ruled out before concluding that, and both are
+       true and neither is the cause:
+
+         * Flutter's engine OVERWRITES the author's viewport meta during boot.
+           curl the dev server and you get the tag above; ask the phone and you
+           get Flutter's own "width=device-width, initial-scale=1.0,
+           maximum-scale=1.0, user-scalable=no". So this tag is not even in the
+           document by the time anything measures it.
+         * Re-writing it after boot does not help. Chrome reads viewport-fit at
+           navigation time, not on mutation.
+
+       The decisive test: Page.addScriptToEvaluateOnNewDocument installing a
+       MutationObserver that holds the correct tag from before any page script
+       runs. One meta, right content, the whole session — and innerHeight stayed
+       910 with safe-area still 0px. Chrome will not extend a standalone WebAPK's
+       viewport under the system bars on this setup, so the tag has nothing to
+       act on.
+
+       What this cost, so the trade is on record: it is why the pale strip behind
+       the Android gesture pill cannot be filled by the sheet's glow. The glow
+       already paints to the page's last available row. Colouring that strip
+       needs the MANIFEST plus a re-install, not a page change - and
+       `theme-color` moves the TOP bar only, which was also measured.
+
+       The tag is LEFT IN because it costs nothing, is correct as authored, and
+       will start working if Chrome's behaviour changes. It is not load-bearing
+       today. Anything that depends on a real safe-area inset — footer padding,
+       a glow under the pill — must not be built on it without re-measuring the
+       three numbers above. -->
+
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+
+  <!-- The browser chrome takes its colour from the app ground —
+       surface/solid/neutral/L0 in each mode. Two tags, one per scheme, so the
+       status bar matches whichever theme the phone is in. -->
+  <meta name="theme-color" content="#e8e8f1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#070709" media="(prefers-color-scheme: dark)">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <!-- black-translucent lets the canvas paint under the iOS status bar, which
+       viewport-fit=cover has already made room for. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="SAHI MTF">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>SAHI MTF</title>
+  <link rel="manifest" href="manifest.json" crossorigin="use-credentials">
+
+  <style>
+    /* The ground behind the Flutter canvas, painted before the engine boots so
+       a cold start does not flash white in dark mode. */
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #e8e8f1;
+    }
+    @media (prefers-color-scheme: dark) {
+      html, body { background: #070709; }
+    }
+    /* The app owns its own scrolling; the page itself must never scroll or
+       rubber-band, or the whole canvas slides under the status bar. */
+    body { overscroll-behavior: none; }
+  </style>
+</head>
+<body>
+  <script src="flutter_bootstrap.js?v=BUILD_STAMP" async></script>
+
+  <!-- Service worker registration.
+       Flutter does NOT do this any more. Its loader only ever UPDATES a worker
+       that is already registered: given `serviceWorkerVersion` without
+       `serviceWorkerUrl`, it calls getRegistration() and returns early when
+       there isn't one (see loadServiceWorker in flutter.js). So on a fresh
+       device a stock Flutter build installs no worker at all and has no offline
+       behaviour.
+
+       The URL below is deliberately Flutter's own filename and version query,
+       byte-identical to what its loader would use. Registering a DIFFERENT file
+       would be worse than doing nothing: our registration would then satisfy
+       Flutter's getRegistration() check, and its loader would re-register
+       flutter_service_worker.js over the top — which in 3.44 is a stub that
+       unregisters itself. Same URL means both paths agree.
+
+       tool/make_pwa.py substitutes the version. Left unsubstituted (a plain
+       `flutter run` dev session) registration is skipped, which is what you
+       want while iterating. -->
+  <script>
+    // 18 Nov: NO service worker in the SAHI-MTF prototype (builds use
+    // --pwa-strategy=none) so a reload always gets the latest build. Any
+    // worker left from an older build is unregistered and its caches cleared.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        regs.forEach(function (r) { r.unregister(); });
+      }).catch(function () {});
+    }
+    if (window.caches && caches.keys) {
+      caches.keys().then(function (ks) {
+        ks.forEach(function (k) { caches.delete(k); });
+      }).catch(function () {});
+    }
+  </script>
+</body>
+</html>
